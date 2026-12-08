@@ -70,7 +70,8 @@ body{font-family:Inter,'Noto Sans JP',sans-serif;font-feature-settings:'palt';co
 .milestones{display:flex;gap:6px;padding:0 16px 4px;flex-wrap:wrap}
 .ms{height:30px;padding:0 10px;border-radius:15px;background:var(--card);box-shadow:var(--sh);display:flex;align-items:center;gap:6px;font-size:13px}
 .ms b{font-size:15px}
-.week{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:8px 10px 4px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.week{position:sticky;top:0;z-index:6;overflow:hidden;touch-action:pan-y;padding:8px 10px 4px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.wk-row{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 .wk{display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;min-height:58px}
 .wk-n{width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:17px}
 .wk-dots{display:flex;gap:2px;height:5px}.wk-dots span{width:5px;height:5px;border-radius:3px}
@@ -141,7 +142,7 @@ body{font-family:Inter,'Noto Sans JP',sans-serif;font-feature-settings:'palt';co
 .done-c{flex:none;width:24px;height:24px;border-radius:12px;background:var(--ink3);color:var(--card);display:flex;align-items:center;justify-content:center}
 
 /* 下タブ */
-.tabbar{flex:none;height:calc(49px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:color-mix(in srgb,var(--card) 92%,transparent);border-top:0.5px solid var(--line);box-shadow:0 -2px 12px rgba(15,23,42,.06);position:relative;z-index:2;display:grid;grid-template-columns:repeat(3,1fr)}
+.tabbar{flex:none;height:calc(49px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:color-mix(in srgb,var(--card) 92%,transparent);border-top:0.5px solid var(--line);box-shadow:0 -2px 12px rgba(15,23,42,.06);position:relative;z-index:2;display:grid;grid-template-columns:repeat(4,1fr)}
 .tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;min-height:49px}
 .tab-badge{position:absolute;top:2px;left:calc(50% + 8px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
 
@@ -179,6 +180,61 @@ body{font-family:Inter,'Noto Sans JP',sans-serif;font-feature-settings:'palt';co
 .v-res{display:flex;gap:6px;padding:8px 10px;border-radius:10px;font-size:13px;line-height:1.45}
 .fchips{display:flex;flex-wrap:wrap;gap:8px}
 .fchip{height:36px;padding:0 14px;border-radius:18px;display:flex;align-items:center;font-size:14px;font-weight:600}
+/* めくるときのアニメーション */
+@keyframes inR{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes inL{from{transform:translateX(-40px);opacity:0}to{transform:none;opacity:1}}
+.in-r{animation:inR .28s cubic-bezier(0.22,1,0.36,1)}.in-l{animation:inL .28s cubic-bezier(0.22,1,0.36,1)}
+
+/* 日表示: 前日・当日・翌日のカード (左右が少し見える) */
+.car{overflow:hidden;touch-action:pan-y;padding-top:8px}
+.car-track{display:flex;align-items:flex-start;will-change:transform}
+.pnl{flex:none;min-height:420px;padding-bottom:12px;border-radius:18px;background:color-mix(in srgb,var(--card) 45%,var(--bg));box-shadow:inset 0 0 0 0.5px var(--line)}
+.pnl.side{opacity:.55}
+.pnl-date{padding:10px 12px 0;font-size:13px;font-weight:600;color:var(--ink2)}
+.pnl .top-card{margin:8px 8px 0}
+.pnl .arr{margin:8px 8px 0}
+.pnl .cols{padding:12px 8px 6px 44px}
+.pnl .ad-m{margin:0 8px 6px 44px}
+.pnl .grid{margin:6px 8px 0 0}
+
+/* 月表示: 画面いっぱいの高さ */
+.body.fill{display:flex;flex-direction:column}
+.body.fill .month{flex:1;min-height:0;display:flex;flex-direction:column;touch-action:pan-y}
+.body.fill .m-grid{flex:1;min-height:0}
+
+/* 現場ログ (タイトルが先、種類・現場はその下) */
+.lg-swipe{touch-action:pan-y;min-height:60vh}
+.lg{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:14px;box-shadow:var(--sh);transition:background .3s}
+.lg .no{margin-top:1px}
+.lg-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.lg-t{font-size:15px;font-weight:600;line-height:1.4}
+.lg-prev{font-size:12px;color:var(--ink3);text-decoration:line-through}
+.lg-m{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);min-width:0}
+.lg-k{flex:none;display:flex;align-items:center;gap:2px;font-weight:700}
+.lg-res{display:flex;gap:10px;font-size:12px;font-weight:700}
+.lg-time{flex:none;font-size:12px;color:var(--ink3);margin-top:2px}
+.thumbs{display:flex;gap:4px;margin-top:2px}
+.th{width:56px;height:56px;border-radius:8px;object-fit:cover;cursor:pointer;background:var(--fill)}
+.th.doc{object-fit:cover;object-position:top;box-shadow:inset 0 0 0 0.5px var(--line)}
+.th-more{width:56px;height:56px;border-radius:8px;background:var(--fill);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--ink2);cursor:pointer}
+
+/* タスク (少なめの文字) */
+.ts2{margin:0 16px;padding:12px 14px;border-radius:14px;background:var(--card);box-shadow:var(--sh);display:grid;grid-template-columns:repeat(3,1fr)}
+.ts2>div{display:flex;align-items:baseline;gap:5px}.ts2 b{font-size:24px;font-weight:700;letter-spacing:-0.02em}.ts2 span{font-size:12px;color:var(--ink2)}
+.task2{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;min-height:48px}
+.t-t{font-size:15px;line-height:1.4}
+.t-when{flex:none;font-size:12px;font-weight:600;margin-top:2px}
+
+/* 画像 */
+.igrid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:0 16px 8px}
+.icell{position:relative;aspect-ratio:1;border-radius:6px;overflow:hidden;background:var(--fill)}
+.icell img{width:100%;height:100%;object-fit:cover;display:block}
+.icell img.doc{object-position:top}
+.iname{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 5px;font-size:11px;font-weight:600;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.6));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.viewer{position:absolute;inset:0;z-index:70;background:#000;color:#fff;display:flex;flex-direction:column;touch-action:pan-y}
+.v-top{flex:none;display:flex;align-items:center;gap:10px;padding:calc(6px + env(safe-area-inset-top)) 14px 8px 6px}
+.v-x{width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.v-img{flex:1;min-height:0;width:100%;object-fit:contain;padding-bottom:env(safe-area-inset-bottom)}
 </style>
 </head>
 <body>

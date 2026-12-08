@@ -153,6 +153,38 @@ const DONE = {
   ex: [{ date: "2026-12-08", items: [{ t: "森本さん：14日の作業届を受理", site: "GZ", by: "森本さん", time: "17:20" }] }, { date: "2026-12-07", items: [{ t: "まちゃさん：勝どき クロス下地", site: "KD", by: "まちゃさん", time: "17:00" }] }],
 };
 
+// 画像・図面・資料 (本番は genba_files)。今はダミー: 現場の色のプレースホルダー画像を作って出す
+const svgUrl = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+function placeholder(kind, color, seed) {
+  const w = 600, h = kind === "写真" ? 450 : 800;
+  if (kind === "写真") {
+    const x = 120 + (seed * 97) % 360, y = 90 + (seed * 53) % 120;
+    return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity=".85"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/><circle cx="${x}" cy="${y}" r="38" fill="#fff" opacity=".7"/><path d="M0 ${h} L${150 + seed * 13 % 120} ${230 + seed * 7 % 60} L${300 + seed * 11 % 80} ${330} L${430} ${210 + seed * 5 % 70} L${w} ${h}Z" fill="#000" opacity=".22"/></svg>`);
+  }
+  const lines = Array.from({ length: 9 }, (_, i) => `<path d="M60 ${120 + i * 70}h${480 - (i * 37 + seed * 29) % 200}" stroke="${color}" stroke-width="6" stroke-linecap="round" opacity=".55"/>`).join("");
+  const grid = kind === "図面" ? Array.from({ length: 8 }, (_, i) => `<path d="M${60 + i * 68} 60v680M60 ${60 + i * 97}h480" stroke="${color}" stroke-width="2" opacity=".35"/>`).join("") + `<rect x="120" y="180" width="300" height="260" fill="none" stroke="${color}" stroke-width="8"/><path d="M120 330h140v110" fill="none" stroke="${color}" stroke-width="8"/>` : lines;
+  return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#fff"/><rect x="0" y="0" width="${w}" height="${h}" fill="${color}" opacity=".06"/>${grid}</svg>`);
+}
+const F = [
+  { id: "f1", site: "KD", kind: "写真", name: "トイレまわり 1", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
+  { id: "f2", site: "KD", kind: "写真", name: "トイレまわり 2", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
+  { id: "f3", site: "KD", kind: "写真", name: "トイレまわり 3", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
+  { id: "f4", site: "KD", kind: "写真", name: "トイレまわり 4", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
+  { id: "f5", site: "KD", kind: "写真", name: "トイレまわり 5", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
+  { id: "f6", site: "GZ", kind: "資料", name: "14日 作業届.pdf", date: "2026-12-08", time: "15:45", by: "AI", log: "l5" },
+  { id: "f7", site: "IC", kind: "写真", name: "解体前 全景", date: "2026-12-08", time: "11:20", by: "名取" },
+  { id: "f8", site: "IC", kind: "写真", name: "解体前 天井", date: "2026-12-08", time: "11:21", by: "名取" },
+  { id: "f9", site: "IC", kind: "図面", name: "什器図 rev2.pdf", date: "2026-12-07", time: "18:02", by: "横山さん" },
+  { id: "f10", site: "GZ", kind: "図面", name: "サイン位置図.pdf", date: "2026-12-07", time: "13:40", by: "小西" },
+  { id: "f11", site: "GZ", kind: "写真", name: "暖簾 仮付け", date: "2026-12-07", time: "13:12", by: "小西" },
+  { id: "f12", site: "IR", kind: "写真", name: "フィルム施工前", date: "2026-12-06", time: "10:05", by: "名取" },
+  { id: "f13", site: "IR", kind: "写真", name: "フィルム サンプル", date: "2026-12-06", time: "10:06", by: "名取" },
+  { id: "f14", site: "EB", kind: "図面", name: "厨房 平面図.pdf", date: "2026-12-05", time: "16:30", by: "平野さん" },
+  { id: "f15", site: "MT", kind: "資料", name: "保健所 検査チェックリスト.pdf", date: "2026-12-05", time: "09:15", by: "小西" },
+  { id: "f16", site: "SM", kind: "写真", name: "ディスプレイ 搬入", date: "2026-12-05", time: "08:50", by: "小西" },
+].map((f, i) => ({ ...f, src: placeholder(f.kind, SITES[f.site].c, i + 1) }));
+F.forEach((f) => { if (f.log) { const l = L.find((x) => x.id === f.log); if (l) (l.photos = l.photos || []).push(f.id); } });
+
 // 音声指示  st: 未処理 / 要確認 / 処理済み
 const V = [
   { id: "v3", time: "10:20", dur: "0:12", st: "未処理", text: "名取の10日の予定に勝どきの鍵開けも入れて", ctx: "カレンダー・12/10 日表示を表示中", res: "" },
@@ -196,7 +228,7 @@ async function fetchVoices() {
 export async function loadInitial() {
   let voices = clone(V);
   if (api) { try { voices = await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); voices = []; } }
-  return { events: clone(E), logs: clone(L), tasks: clone(TL), hidden: clone(HIDDEN), done: clone(DONE), voices, todayDone: TODAY_DONE, today: TODAY };
+  return { events: clone(E), logs: clone(L), tasks: clone(TL), hidden: clone(HIDDEN), done: clone(DONE), files: clone(F), voices, todayDone: TODAY_DONE, today: TODAY };
 }
 
 // 差分取得 (本番: GET /genba/changes?since=)。返り値: { at, events[], logs[], tasks[], voices[] (部分更新), voicesAll? (全件), toast? }
