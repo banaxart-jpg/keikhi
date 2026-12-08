@@ -1,0 +1,12 @@
+{
+  "name": "現場カレンダー",
+  "short_name": "現場カレンダー",
+  "start_url": "/genba-cal/",
+  "scope": "/genba-cal/",
+  "display": "standalone",
+  "background_color": "#f2f2f7",
+  "theme_color": "#f2f2f7",
+  "icons": [
+    { "src": "/genba-cal/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
