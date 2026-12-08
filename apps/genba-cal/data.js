@@ -172,25 +172,53 @@ const FEED = [
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
-// ---- API (今はダミー) ----
+// ---- API ----
+// 音声指示だけは本物 (POST/GET /api/genba-cal/voice)。予定・ログ・タスクはまだダミー。
+// api = api-auth.js の api(method, path, body)。localhost の ?dev では null (音声指示もダミー)
+let api = null;
+export function setApi(fn) { api = fn; }
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const hhmm = (iso) => { const d = new Date(iso); return d.getHours() + ":" + pad2(d.getMinutes()); };
+const mmss = (s) => Math.floor((s || 0) / 60) + ":" + pad2(Math.round(s || 0) % 60);
+// サーバーの行 → 画面の形 { id, time, dur, st, text, ctx, res }
+function voiceOut(v) {
+  return { id: v.id, time: hhmm(v.started_at), dur: mmss(v.duration_sec), st: v.status,
+    text: v.transcript || (v.error ? "（" + v.error + "）" : "（文字起こし待ち）"),
+    ctx: (v.context || []).join(" → "), res: v.result || "" };
+}
+async function fetchVoices() {
+  const r = await api("GET", "/api/genba-cal/voice");
+  return (r.voices || []).map(voiceOut);
+}
 
 // 最初の読み込み
 export async function loadInitial() {
-  return { events: clone(E), logs: clone(L), tasks: clone(TL), hidden: clone(HIDDEN), done: clone(DONE), voices: clone(V), todayDone: TODAY_DONE, today: TODAY };
+  let voices = clone(V);
+  if (api) { try { voices = await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); voices = []; } }
+  return { events: clone(E), logs: clone(L), tasks: clone(TL), hidden: clone(HIDDEN), done: clone(DONE), voices, todayDone: TODAY_DONE, today: TODAY };
 }
 
-// 差分取得 (本番: GET /genba/changes?since=)。返り値: { at, events[], logs[], tasks[], voices[] (部分更新), toast? }
+// 差分取得 (本番: GET /genba/changes?since=)。返り値: { at, events[], logs[], tasks[], voices[] (部分更新), voicesAll? (全件), toast? }
 let feedIdx = 0;
 export async function pollChanges(since) {
+  const out = { at: new Date().toISOString() };
+  if (api) { try { out.voicesAll = await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); } }
   const q = FEED[feedIdx];
-  if (!q) return { at: new Date().toISOString() };
+  if (!q) return out;
   feedIdx++;
-  return { at: new Date().toISOString(), events: q.events || [], logs: q.logs || [], tasks: [], voices: q.voices || [], toast: { kind: q.kind, lab: q.lab, icon: q.icon, c: q.c, site: q.site, text: q.text, sub: q.sub, go: q.go } };
+  return { ...out, events: q.events || [], logs: q.logs || [], tasks: [], voices: api ? [] : (q.voices || []), toast: { kind: q.kind, lab: q.lab, icon: q.icon, c: q.c, site: q.site, text: q.text, sub: q.sub, go: q.go } };
 }
 
-// 録音のアップロード (本番: POST /genba/voice、音声ファイル + context JSON)。今は保存しない
-export async function uploadVoice(blob, context) {
-  return { ok: true, stored: false, bytes: blob ? blob.size : 0, context };
+const toB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.onerror = rej; r.readAsDataURL(blob); });
+
+// 録音の保存: 音声 + 録音中に見ていた画面 → サーバーで GCS 保存・文字起こし → 未処理で入る。返り値は画面の形 (dev では null)
+export async function uploadVoice(blob, context, { startedAt, durationSec } = {}) {
+  if (!api) return null;
+  const mimeType = String((blob && blob.type) || "audio/mp4").split(";")[0];
+  const audio = blob ? await toB64(blob) : "";
+  const v = await api("POST", "/api/genba-cal/voice", { audio, mimeType, context, started_at: startedAt, duration_sec: durationSec });
+  return voiceOut(v);
 }
 
 // 「全部見た」(本番: LastSeen を更新)

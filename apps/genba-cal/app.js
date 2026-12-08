@@ -26,7 +26,7 @@ const FILL = "color-mix(in srgb, var(--pn) 18%, var(--card))";
 const WHO_TASK = { k: "小西", n: "名取", ai: "AI", ex: "外注" };
 
 // 録音はアプリ全体で 1 つ (タブを切り替えても止まらない)
-let recorder = null, recStream = null, recChunks = [], recTimer = null;
+let recorder = null, recStream = null, recChunks = [], recTimer = null, recStartedAt = null;
 
 const TEMPLATE = /* html */ `
 <div class="app">
@@ -757,14 +757,25 @@ export function mountGenbaCal(el) {
       async function toggleRec() {
         if (s.rec) {
           clearInterval(recTimer);
-          const dur = mmss(s.recSec), ctx = s.recCtx.slice();
-          const done = new Promise((res) => { if (recorder && recorder.state !== "inactive") { recorder.onstop = () => res(new Blob(recChunks, { type: recorder.mimeType || "audio/webm" })); recorder.stop(); } else res(null); });
+          const sec = s.recSec, ctx = s.recCtx.slice(), startedAt = recStartedAt;
+          const done = new Promise((res) => { if (recorder && recorder.state !== "inactive") { const r = recorder; r.onstop = () => res(new Blob(recChunks, { type: r.mimeType || "audio/mp4" })); r.stop(); } else res(null); });
           s.rec = false;
           const blob = await done;
           if (recStream) recStream.getTracks().forEach((t) => t.stop());
           recorder = null; recStream = null;
-          s.voices.unshift({ id: "v" + Date.now(), time: fmt(new Date()), dur, st: "未処理", text: "（文字起こし待ち）", ctx: ctx.join(" → "), res: "" });
-          uploadVoice(blob, ctx).catch((e) => console.warn("[genba-cal] upload failed", e));
+          // 送り終わるまでは仮の行 (送信中) を出し、サーバーの行が返ったら差し替える
+          const tmpId = "tmp" + Date.now();
+          s.voices.unshift({ id: tmpId, local: true, time: fmt(new Date(startedAt)), dur: mmss(sec), st: "未処理", text: "（送信中…）", ctx: ctx.join(" → "), res: "" });
+          const patch = (x) => { const i = s.voices.findIndex((v) => v.id === tmpId); if (i >= 0) s.voices.splice(i, 1, x); };
+          // 電波が悪いときのために 3 回まで送り直す (5 秒・15 秒あけて)
+          const send = (n) => uploadVoice(blob, ctx, { startedAt, durationSec: sec })
+            .then((v) => { if (v) patch(v); else patch({ ...s.voices.find((x) => x.id === tmpId), local: false, text: "（文字起こし待ち）" }); })
+            .catch((e) => {
+              console.warn("[genba-cal] upload failed", e);
+              if (n < 3) { setTimeout(() => send(n + 1), n * 5000 + (n - 1) * 5000); return; }
+              patch({ ...s.voices.find((x) => x.id === tmpId), text: "（送信失敗: " + (e.message || e) + "）" });
+            });
+          send(1);
           return;
         }
         try {
@@ -773,6 +784,7 @@ export function mountGenbaCal(el) {
           recorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
           recorder.start(1000);
         } catch (e) { console.warn("[genba-cal] mic", e); alert("マイクが使えません"); return; }
+        recStartedAt = new Date().toISOString();
         s.rec = true; s.recSec = 0; s.recCtx = [screenLabel.value];
         recTimer = setInterval(() => { s.recSec++; }, 1000);
       }
@@ -796,6 +808,8 @@ export function mountGenbaCal(el) {
           if (r.logs) upsert(s.logs, r.logs);
           if (r.tasks) upsert(s.tasks, r.tasks);
           if (r.voices) upsert(s.voices, r.voices);
+          // サーバーの一覧で置き換える (まだ送り中の仮の行は残す)
+          if (r.voicesAll) s.voices = [...s.voices.filter((v) => v.local), ...r.voicesAll];
           if (r.toast) showToast(r.toast);
         } catch (e) { console.warn("[genba-cal] poll", e); }
       }

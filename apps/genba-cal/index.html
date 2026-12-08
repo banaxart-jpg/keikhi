@@ -193,29 +193,13 @@ if (qs.get("theme") === "dark" || qs.get("theme") === "light") document.document
 // ローカル確認用: localhost で ?dev を付けるとログインを飛ばす
 const isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
 if (isLocal && qs.has("dev")) {
+  // API なし (音声指示もダミー)
   mountGenbaCal(document.getElementById("app"));
 } else {
-  const [{ initializeApp }, auth, { isInternalEmail }] = await Promise.all([
-    import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),
-    import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js"),
-    import("/internal-gate.js"),
-  ]);
-  const cfg = await fetch("/__/firebase/init.json").then((r) => r.json());
-  cfg.authDomain = location.hostname;
-  const fbAuth = auth.getAuth(initializeApp(cfg));
-  await auth.setPersistence(fbAuth, auth.browserLocalPersistence);
-  let mounted = false;
-  auth.onAuthStateChanged(fbAuth, (user) => {
-    if (user) {
-      if (!isInternalEmail(user.email)) { location.replace("/"); return; }
-      sessionStorage.removeItem("genbaCalBounce");
-      if (!mounted) { mounted = true; mountGenbaCal(document.getElementById("app")); }
-      return;
-    }
-    if (sessionStorage.getItem("genbaCalBounce")) { location.replace("/"); return; }
-    sessionStorage.setItem("genbaCalBounce", "1");
-    location.replace("/?next=" + encodeURIComponent("/genba-cal/"));
-  });
+  // ログイン (社内メールのみ) は共通の api-auth.js。API 呼び出しも同じ api() で ID トークンを付ける
+  const { initAuthBoot, api } = await import("/api-auth.js");
+  const { setApi } = await import("./data.js");
+  initAuthBoot({ returnPath: "/genba-cal/", onReady: () => { setApi(api); mountGenbaCal(document.getElementById("app")); } });
 }
 </script>
 </body>

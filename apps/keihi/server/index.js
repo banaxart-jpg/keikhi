@@ -38,6 +38,7 @@ import { searchWebImages as dramaSearchWebImages } from "./drama-lib/websearch.j
 import { splitGridImage as dramaSplitGridImage } from "./drama-lib/gridsplit.js";
 import { createMcpHandler as dramaCreateMcpHandler, recentMcpCalls } from "./drama-lib/mcp.js";
 import { createGenba, normName as genbaNormName, normCompany as genbaNormCompany } from "./genba-lib/index.js";
+import { createVoice as createGenbaVoice } from "./genba-lib/voice.js";
 import { createExpense, EXPENSE_INSTRUCTIONS } from "./expense-lib/index.js";
 import { createRecordSheets } from "./expense-lib/sheets.js";
 import { createPrivate } from "./private-lib/index.js";
@@ -2870,6 +2871,18 @@ const GENBA_MCP_TOKENS = Object.fromEntries([
   ...(genbaDerivedToken("genba-natori") ? [[genbaDerivedToken("genba-natori"), "名取"]] : []),
   ...(genbaDerivedToken("genba-monitor") ? [[genbaDerivedToken("genba-monitor"), "LINE監視"]] : []),
 ]);
+// 現場カレンダー (/genba-cal/) の音声指示: 画面の録音を GCS に置いて Gemini で文字起こし、AI が genba_voice_* で読んで処理する
+const genbaVoice = createGenbaVoice({
+  getPool, getStorage: () => storage, bucket: RECEIPTS_BUCKET,
+  transcribe: async (audio, mimeType) => {
+    if (!genAI) throw new Error("GEMINI_API_KEY not configured");
+    const { result } = await callGeminiWithFallback([
+      { text: "次の日本語音声を文字起こししてください。現場の段取り・予定・タスクについての指示です。話し言葉のまま簡潔に整形し、聞き取れない箇所は無理に補完しない。文字起こしテキストのみを出力（前置き・記号・JSONは不要）。" },
+      { inlineData: { data: audio, mimeType } },
+    ], { primaryModel: "gemini-2.5-flash", maxOutputTokens: 8192 });
+    return String(result?.response?.text?.() || "").trim();
+  },
+});
 const genba = createGenba({
   getPool, createMcpHandler: dramaCreateMcpHandler, getDriveApi: () => getDriveApi(),
   // LINE 等から来た画像の置き場 (GCS)。PC 側 (Cowork) が genba_file_upload_url の curl で PUT する。トークンは INTERNAL_TICK_SECRET で署名
@@ -2877,7 +2890,7 @@ const genba = createGenba({
   getCalendarApi: () => getCalendarApi(), // タスク専用カレンダーとの双方向同期 (SA にカレンダーを共有してもらう)
   ingest: (by) => priv.ingestFor(by), // 取り込み時の仕分け (持ち主のアカウントのときだけ働く)。priv は下で作る (呼ばれるのはリクエスト時)
   // 経費 (keihi_*) のツールを、人ごとの URL と統合コネクタに一緒に載せる (購入者 = トークンの持ち主)。expense は下で作る (呼ばれるのはリクエスト時)
-  extra: { tools: (by) => expense.tools(by), instructions: EXPENSE_INSTRUCTIONS },
+  extra: { tools: (by) => [...expense.tools(by), ...genbaVoice.tools(by)], instructions: [...EXPENSE_INSTRUCTIONS, ...genbaVoice.instructions] },
 });
 // 経費: 画面 (/api/records*, /api/scan) と MCP (keihi_*) が同じ保存処理を通る。詳細は expense-lib/index.js
 // storage / appendRecordToSheet / syncRecordsToSheets は下の方の定義 (const は遅延参照、function 宣言は巻き上げ)
@@ -12156,6 +12169,9 @@ app.get("/api/mcp-connector", (req, res) => {
     ...(extras.length ? { extras } : {}),
   });
 });
+
+// 現場カレンダーの音声指示 (保存・一覧)。中身は genba-lib/voice.js
+genbaVoice.registerRoutes(app);
 
 // ─────────────────────────────
 // 録音メモ (rec): 音声を Gemini で文字起こし+要約。全員共有。
