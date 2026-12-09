@@ -2,7 +2,7 @@
 // 見た目と動きは design_handoff_genba_calendar のプロトタイプ (現場カレンダー.dc.html) を Vue 3 で作り直したもの。
 // データは data.js (今はダミー)。書き換えは AI 側だけなので、ここには編集 UI を置かない。
 import { createApp, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount, ref } from "https://unpkg.com/vue@3.4.27/dist/vue.esm-browser.prod.js";
-import { SITES, WHO, TYPES, CRAFTS, LAST_SEEN_LABEL, loadInitial, pollChanges, uploadVoice, markSeen } from "./data.js";
+import { SITES, SITE_ORDER, WHO, TYPES, CRAFTS, LAST_SEEN_LABEL, loadInitial, pollChanges, uploadVoice, markSeen } from "./data.js";
 
 const DOW = ["日", "月", "火", "水", "木", "金", "土"];
 const pad = (n) => String(n).padStart(2, "0");
@@ -63,6 +63,7 @@ const TEMPLATE = /* html */ `
       <template v-if="s.mode==='day'">
         <div class="week" @pointerdown="wkDown" @pointerup="wkUp" @pointercancel="wkCancel">
           <div :key="week[0] && week[0].date" class="wk-row" :class="anim.week">
+            <span v-if="selSty" class="wk-sel" :style="selSty"><i :style="{background: s.cur===s.today ? 'var(--red)' : 'var(--ink)'}"></i></span>
             <div v-for="w in week" :key="w.date" class="wk" @click="setCur(w.date)">
               <span style="font-size:11px" :style="{color:w.dowFg}">{{ w.dow }}</span>
               <span class="wk-n" :style="{fontWeight:w.fw, background:w.numBg, color:w.numFg}">{{ w.n }}</span>
@@ -75,73 +76,19 @@ const TEMPLATE = /* html */ `
           <div class="car-track" :style="{transform:'translateX('+carX+'px)', transition: car.anim ? 'transform .3s cubic-bezier(0.22,1,0.36,1)' : 'none'}">
             <div v-for="(d,di) in days" :key="d.date" class="pnl" :class="{side: di!==1}" :data-date="d.date" :style="{width: car.w+'px', marginRight: GAP+'px'}">
               <div v-if="di!==1" class="pnl-date">{{ d.label }}</div>
-              <div v-if="d.topRows.length" class="card top-card">
-                <template v-for="r in d.topRows" :key="r.key">
-                  <div v-if="r.isGroup" class="tr-grp press" :style="{borderTop:r.bt}" @click="r.onClick">
-                    <span class="site h22" :style="{background:r.siteBg,color:r.siteFg}">{{ r.siteName }}</span>
-                    <span style="font-size:15px;font-weight:600">{{ r.count }}件</span><span style="flex:1"></span>
-                    <span class="icon" style="font-size:20px;color:var(--ink3)">expand_more</span>
-                  </div>
-                  <div v-else class="tr-ev" :style="{borderTop:r.bt, background:r.rowBg, boxShadow:r.rowRing, color:r.fg}" @click="r.onClick">
-                    <span class="d8" :style="{background:r.dot}"></span>
-                    <span class="tr-t">{{ r.t }}</span>
-                    <span class="tr-mid">
-                      <span class="tr-title" :style="{textDecoration:r.deco}"><span class="ell">{{ r.title }}</span><span v-if="r.tent" class="tent" style="color:var(--ink2)">仮</span><span v-if="r.showNew" class="new">新</span></span>
-                      <span v-if="r.showChg" style="font-size:11px;color:var(--ink3)">{{ r.chgLab }}<s>{{ r.chgF }}</s> → {{ r.chgT }}</span>
-                    </span>
-                    <span v-if="r.siteName" class="site" :style="{background:r.siteBg,color:r.siteFg}">{{ r.siteName }}</span>
-                    <span v-if="r.unassigned" class="who-q">誰が行く？</span>
-                  </div>
-                </template>
+              <div v-if="d.list.length" class="card dl">
+                <div v-for="r in d.list" :key="r.key" class="dl-r press" :style="{borderTop:r.bt, background:r.rowBg, boxShadow:r.rowRing, color:r.fg}" @click="r.onClick">
+                  <span class="dl-dots"><span v-for="(c,i) in r.dots" :key="i" class="d8" :style="{background:c}"></span></span>
+                  <span class="dl-time"><b>{{ r.time }}</b><i v-if="r.timeSub">{{ r.timeSub }}</i></span>
+                  <span class="dl-mid">
+                    <span class="tr-title" :style="{textDecoration:r.deco}"><span v-if="r.arr" class="icon" style="font-size:16px;flex:none">inventory_2</span><span class="ell">{{ r.title }}</span><span v-if="r.tent" class="tent" style="color:var(--ink2)">仮</span><span v-if="r.showNew" class="new">新</span></span>
+                    <span v-if="r.showChg" style="font-size:11px;color:var(--ink3)">{{ r.chgLab }}<s>{{ r.chgF }}</s> → {{ r.chgT }}</span>
+                  </span>
+                  <span v-if="r.siteName" class="site" :style="{background:r.siteBg,color:r.siteFg}">{{ r.siteName }}</span>
+                  <span v-if="r.unassigned" class="who-q">誰が行く？</span>
+                </div>
               </div>
-              <div v-if="d.arrivals.length" class="arr"><span class="icon" style="font-size:16px">inventory_2</span><span style="font-weight:600">入荷</span><span v-for="a in d.arrivals" :key="a.id" style="color:var(--ink)">{{ a.title }}</span></div>
-
-              <div v-if="!d.cols.length" class="empty">小西か名取を選ぶと時間割が出ます</div>
-              <template v-else>
-                <div class="cols">
-                  <div v-for="col in d.cols" :key="col.key" class="col">
-                    <div class="col-h"><span class="d8" :style="{background:col.dot}"></span>{{ col.label }}</div>
-                    <div v-for="e in col.allDay" :key="e.id" class="ad press" :style="{background:e.bg, border:e.border, boxShadow:e.sh, color:e.fg}" @click="e.onClick">
-                      <span class="d8" :style="{background:e.dot}"></span>
-                      <span class="ell" style="flex:1;min-width:0;font-size:12px" :style="{textDecoration:e.deco}">{{ e.title }}</span>
-                      <span v-if="e.showNew" class="new sm">新</span>
-                      <span v-if="e.siteName" class="site h18" :style="{background:e.siteBg,color:e.siteFg}">{{ e.siteName }}</span>
-                    </div>
-                  </div>
-                </div>
-                <div v-for="e in d.adMerged" :key="e.key" class="ad-m press" @click="e.onClick">
-                  <span class="dd"><span class="d8" style="background:var(--pk)"></span><span class="d8" style="background:var(--pn)"></span></span>
-                  <span style="flex:none;font-size:13px;font-weight:600">終日</span>
-                  <span class="ell" style="flex:1;min-width:0;font-size:12px">{{ e.title }}</span>
-                  <span v-if="e.siteName" class="site h18" :style="{background:e.siteBg,color:e.siteFg}">{{ e.siteName }}</span>
-                </div>
-                <div class="grid" :style="{height:gridH+'px'}">
-                  <template v-for="h in hours" :key="h.label">
-                    <div class="g-line" :style="{top:h.top+'px'}"></div>
-                    <div class="g-lab" :style="{top:h.labTop+'px'}">{{ h.label }}</div>
-                  </template>
-                  <template v-for="e in d.pieces" :key="e.key">
-                    <div v-if="e.isMerged" class="pc-m press" :style="{top:e.top+'px', height:e.h+'px', padding:e.pad, borderRadius:e.radius}" @click="e.onClick">
-                      <div class="row6">
-                        <span class="dd"><span class="d8" style="background:var(--pk)"></span><span class="d8" style="background:var(--pn)"></span></span>
-                        <span class="ell" style="flex:1;min-width:0;font-size:14px;font-weight:600">{{ e.title }}</span>
-                        <span v-if="e.siteName" class="site h18" :style="{background:e.siteBg,color:e.siteFg}">{{ e.siteName }}</span>
-                        <span v-if="e.place" class="site h18" style="background:var(--card);color:var(--ink)">{{ e.place }}</span>
-                      </div>
-                    </div>
-                    <div v-else class="pc press" :style="{left:e.left, width:e.width, top:e.top+'px', height:e.h+'px', padding:e.pad, borderRadius:e.radius, background:e.bg, border:e.border, boxShadow:e.sh, color:e.fg}" @click="e.onClick">
-                      <template v-if="e.full">
-                        <div class="row5"><span class="d8" :style="{background:e.dot}"></span><span class="ell" style="flex:1;min-width:0;font-size:14px;font-weight:600" :style="{textDecoration:e.deco}">{{ e.title }}</span><span v-if="e.tent" class="tent">仮</span><span v-if="e.showNew" class="new">新</span></div>
-                        <div v-if="e.siteName" style="display:flex;margin-top:4px;padding-left:13px"><span class="site h18" style="white-space:nowrap" :style="{background:e.siteBg,color:e.siteFg}">{{ e.siteName }}</span></div>
-                        <div v-if="e.showChg" style="font-size:11px;margin-top:2px;color:var(--ink3)">{{ e.chgLab }}<s>{{ e.chgF }}</s> → {{ e.chgT }}</div>
-                      </template>
-                      <div v-else class="row5" style="height:100%"><span class="d8" :style="{background:e.dot}"></span><span class="ell" style="flex:1;min-width:0;font-size:12px;font-weight:600" :style="{textDecoration:e.deco}">{{ e.title }}</span></div>
-                    </div>
-                  </template>
-                  <div v-for="(f,i) in d.fillets" :key="'f'+i" class="fillet" :style="{left:f.left, top:f.top+'px', background:'radial-gradient(circle at '+f.at+', transparent 11.5px, '+FILL+' 12px)'}"></div>
-                  <div v-if="d.date===s.today && showNow" class="now" :style="{top:nowTop+'px'}"><span class="now-t">{{ clock }}</span><span class="now-d"></span><span class="now-l"></span></div>
-                </div>
-              </template>
+              <div v-else class="empty">予定はありません</div>
             </div>
           </div>
         </div>
@@ -198,7 +145,7 @@ const TEMPLATE = /* html */ `
                     </div>
                     <div v-if="r.resChips.length" class="lg-res"><span v-for="c in r.resChips" :key="c.lab" :style="{color:c.fg}">{{ c.lab }} {{ c.n }}</span></div>
                     <div v-if="r.photos.length" class="thumbs">
-                      <img v-for="(f,i) in r.photos.slice(0,4)" :key="f.id" :src="f.src" class="th" :class="{doc: f.kind!=='写真'}" @click.stop="openViewer(r.photos, i)">
+                      <img v-for="(f,i) in r.photos.slice(0,4)" :key="f.id" :src="f.src" draggable="false" class="th" :class="{doc: f.kind!=='写真'}" @click.stop="openViewer(r.photos, i)">
                       <span v-if="r.photos.length>4" class="th-more" @click.stop="openViewer(r.photos, 4)">+{{ r.photos.length-4 }}</span>
                     </div>
                   </div>
@@ -264,16 +211,18 @@ const TEMPLATE = /* html */ `
       <div class="chips">
         <div v-for="ch in imgChips" :key="ch.label" class="chip" :style="{background:ch.bg, color:ch.fg, boxShadow:ch.ring}" @click="ch.onClick">{{ ch.label }}</div>
       </div>
+      <div class="lg-swipe" @pointerdown="imDown" @pointerup="imUp" @pointercancel="imCancel"><div :key="s.imgKind" :class="anim.img">
       <div v-for="g in imgGroups" :key="g.date">
         <div class="log-date">{{ g.label }}</div>
         <div class="igrid">
           <div v-for="f in g.items" :key="f.id" class="icell press" @click="openViewer(imgFlat, f.idx)">
-            <img :src="f.src" :class="{doc: f.kind!=='写真'}">
+            <img :src="f.src" draggable="false" :class="{doc: f.kind!=='写真'}">
             <span v-if="f.kind!=='写真'" class="iname">{{ f.name }}</span>
           </div>
         </div>
       </div>
       <div v-if="!imgGroups.length" class="empty">該当するものはありません</div>
+      </div></div>
     </template>
   </div>
 
@@ -295,7 +244,7 @@ const TEMPLATE = /* html */ `
       </div>
       <span style="font-size:12px;opacity:.7">{{ viewer.i + 1 }} / {{ viewer.list.length }}</span>
     </div>
-    <img :key="vCur.id" :src="vCur.src" class="v-img" :class="{doc: vCur.kind!=='写真'}">
+    <img :key="vCur.id" :src="vCur.src" draggable="false" class="v-img" :class="{doc: vCur.kind!=='写真'}">
   </div>
 
   <!-- ===== 通知 ===== -->
@@ -438,12 +387,12 @@ export function mountGenbaCal(el) {
         rec: false, recSec: 0, recCtx: [], sheet: null, seen: {}, logType: "all", logSite: null, logWho: null, taskWho: "k",
         exp: {}, grpExp: {}, vf: "all", hl: null, now: new Date(), toast: null, toastIn: false, dragY: 0, dragging: false,
         events: [], logs: [], tasks: [], hidden: {}, done: {}, voices: [], todayDone: 0,
-        logSeenIds: {}, taskSeenIds: {}, since: null, files: [], imgKind: "all", imgSite: null,
+        logSeenIds: {}, taskSeenIds: {}, since: null, files: [], imgKind: "all", imgSite: null, siteKeys: [],
       });
       const bodyRef = ref(null), carRef = ref(null);
       const viewer = ref(null);   // { list: [file], i }
-      const car = reactive({ w: 340, dx: 0, anim: false });
-      const anim = reactive({ week: "", month: "", log: "" });
+      const car = reactive({ w: 340, dx: 0, anim: false, drag: false });
+      const anim = reactive({ week: "", month: "", log: "", img: "" });
       const GAP = 6, PEEK = 10;
 
       const unseen = (e, k) => !!e[k] && !s.seen[e.id];
@@ -546,18 +495,48 @@ export function mountGenbaCal(el) {
         const cols = colKeys.map((k) => ({ key: k, label: WHO[k].n, dot: WHO[k].c, allDay: dayEvs.filter((e) => e.who === k && e.m == null && !adUsed[e.id] && e.kind !== "arr").map((e) => vm(e)) }));
         return { pieces, fillets, adMerged, cols };
       };
+      // 日表示のリスト: その日の予定を全部同じ形で、時間の早い順 (終日・時間なしが先、入荷は最後)。
+      // 小西と名取が同じ場所で時間が重なる予定は 1 行にまとめる (色丸 2 つ)
+      const fmm = (m) => Math.floor(m / 60) + ":" + pad(m % 60);
+      const listFor = (evs) => {
+        const vis = evs.filter((e) => e.who === "u" || e.who === "c" || (e.who === "s" ? sOk(e) : s.on[e.who]));
+        const pk = (e) => e.place || e.site || e.title, endOf = (e) => e.end ?? (e.m + 60);
+        const over = (a, b) => (a.m == null && b.m == null) || (a.m != null && b.m != null && Math.max(a.m, b.m) < Math.min(endOf(a), endOf(b)));
+        const used = {}, rows = [];
+        const sortOf = (e) => e.kind === "arr" ? 9999 : e.m == null ? -1 : e.m;
+        const one = (e) => { const v = vm(e); const u = e.who === "u";
+          return { ...v, key: e.id, dots: [WHO[e.who].c], arr: e.kind === "arr", time: e.kind === "arr" ? "入荷" : (e.t || ""), timeSub: e.m != null && e.end ? "〜" + fmm(e.end) : "",
+            rowBg: u ? "var(--warnbg)" : "transparent", rowRing: u ? "inset 0 0 0 1.5px var(--warnline)" : "none", fg: u ? "var(--warnink)" : v.fg, sortM: sortOf(e) }; };
+        vis.forEach((K) => {
+          if (K.who !== "k" || K.del || K.kind === "arr") return;
+          const N = vis.find((n) => n.who === "n" && !n.del && !used[n.id] && pk(n) === pk(K) && over(K, n));
+          if (!N) return; used[K.id] = used[N.id] = 1;
+          const v = one(K.m != null && N.m != null && N.m < K.m ? N : K);
+          const end = K.m != null && N.m != null ? Math.max(endOf(K), endOf(N)) : null;
+          rows.push({ ...v, key: K.id + N.id, dots: [WHO.k.c, WHO.n.c], title: K.title === N.title ? K.title : K.title + "／" + N.title,
+            timeSub: end ? "〜" + fmm(end) : "", showNew: unseen(K, "isNew") || unseen(N, "isNew"), sortM: Math.min(sortOf(K), sortOf(N)) });
+        });
+        vis.forEach((e) => { if (!used[e.id]) rows.push(one(e)); });
+        rows.sort((a, b) => a.sortM - b.sortM);
+        rows.forEach((r, i) => { r.bt = i ? "0.5px solid var(--line)" : "none"; });
+        return rows;
+      };
+
       // 日表示は前日・当日・翌日の 3 枚を横に並べる (左右に少しだけ見える)
       const days = computed(() => {
         if (!s.cur) return [];
         return [addD(s.cur, -1), s.cur, addD(s.cur, 1)].map((date) => {
           const evs = s.events.filter((e) => e.date === date);
           const dt = pd(date);
-          return { date, label: (dt.getMonth() + 1) + "/" + dt.getDate() + "（" + DOW[dt.getDay()] + "）", topRows: topRowsFor(date, evs), arrivals: evs.filter((e) => e.kind === "arr"), ...timelineFor(evs) };
+          return { date, label: (dt.getMonth() + 1) + "/" + dt.getDate() + "（" + DOW[dt.getDay()] + "）", list: listFor(evs) };
         });
       });
       const hours = []; for (let h = 8; h <= 20; h++) hours.push({ label: String(h), top: (h - 8) * HH, labTop: (h - 8) * HH - 7 });
       const nowM = computed(() => s.now.getHours() * 60 + s.now.getMinutes());
 
+      // 選択中の丸が今どの日の上にあるか (指で動かしている間も、丸の下の数字だけ白くする)
+      const selPos = () => { const c = pd(s.cur).getDay(); return Math.max(0, Math.min(6, c - car.dx / (car.w + GAP))); };
+      const under = (i) => Math.abs(i - selPos()) < 0.5;
       const week = computed(() => {
         if (!s.cur) return [];
         const ws = addD(s.cur, -dowOf(s.cur)); const out = [];
@@ -565,7 +544,7 @@ export function mountGenbaCal(el) {
           const date = addD(ws, i); const sel = date === s.cur, today = date === s.today;
           const whos = [...new Set(s.events.filter((e) => e.date === date && !e.del).map((e) => e.who))].filter((w) => w !== "u");
           out.push({ date, n: pd(date).getDate(), dow: DOW[i], dowFg: today ? "var(--red)" : "var(--ink3)", fw: sel || today ? 700 : 500,
-            numBg: sel ? (today ? "var(--red)" : "var(--ink)") : "transparent", numFg: sel ? (today ? "#fff" : "var(--bg)") : (today ? "var(--red)" : "var(--ink)"),
+            numBg: "transparent", numFg: under(i) ? (s.cur === s.today ? "#fff" : "var(--bg)") : (today ? "var(--red)" : "var(--ink)"),
             dots: ["k", "n", "s", "c"].filter((w) => whos.includes(w)).map((w) => WHO[w].c) });
         }
         return out;
@@ -658,7 +637,7 @@ export function mountGenbaCal(el) {
       const chip = (on, label, fn) => ({ label, bg: on ? "var(--ink)" : "var(--card)", fg: on ? "var(--bg)" : "var(--ink)", ring: on ? "none" : "inset 0 0 0 1px var(--line)", onClick: fn });
       const logChips = computed(() => [
         ...["小西", "名取", "AI"].map((p) => chip(s.logWho === p, p, () => { s.logWho = s.logWho === p ? null : p; })),
-        ...["GZ", "KD", "IC", "IR", "EB", "MT", "SM"].map((k) => chip(s.logSite === k, SITES[k].n, () => { s.logSite = s.logSite === k ? null : k; })),
+        ...s.siteKeys.map((k) => chip(s.logSite === k, SITES[k].n, () => { s.logSite = s.logSite === k ? null : k; })),
       ]);
 
       // ---------- タスク ----------
@@ -751,7 +730,7 @@ export function mountGenbaCal(el) {
       const craftChips = computed(() => [chip(!s.craft, "全員", () => { s.craft = null; }),
         ...CRAFTS.map((c) => chip(s.craft === c, c, () => { s.craft = s.craft === c ? null : c; s.on.s = true; }))]);
       const siteChips = computed(() => [chip(!s.ssite, "すべて", () => { s.ssite = null; }),
-        ...Object.keys(SITES).map((k) => chip(s.ssite === k, SITES[k].n, () => { s.ssite = s.ssite === k ? null : k; s.on.s = true; }))]);
+        ...s.siteKeys.map((k) => chip(s.ssite === k, SITES[k].n, () => { s.ssite = s.ssite === k ? null : k; s.on.s = true; }))]);
 
       // シートを下にドラッグして閉じる (つまみ + 見出しの部分だけ。中身のスクロールでは閉じない)
       let dy0 = 0;
@@ -777,6 +756,8 @@ export function mountGenbaCal(el) {
       const mo = swipe((dir) => { const c = pd(s.cur); const dim = new Date(c.getFullYear(), c.getMonth() + dir + 1, 0).getDate(); s.cur = iso(new Date(c.getFullYear(), c.getMonth() + dir, Math.min(c.getDate(), dim))); kick("month", dir); });
       // 現場ログ: 全部 → 連絡 → 決定だけ
       const LOG_ORDER = ["all", "call", "dec"];
+      const IMG_ORDER = ["all", "写真", "図面", "資料"];
+      const im = swipe((dir) => { const i = IMG_ORDER.indexOf(s.imgKind) + dir; if (i < 0 || i >= IMG_ORDER.length) return; s.imgKind = IMG_ORDER[i]; kick("img", dir); });
       const lg = swipe((dir) => { const i = LOG_ORDER.indexOf(s.logType) + dir; if (i < 0 || i >= LOG_ORDER.length) return; s.logType = LOG_ORDER[i]; kick("log", dir); });
 
       // 日表示のカルーセル: 指に付いて動き、離したら前後の日へ滑る
@@ -786,14 +767,14 @@ export function mountGenbaCal(el) {
       function cMove(e) {
         if (!c0) return; const dx = e.clientX - c0.x, dy = e.clientY - c0.y;
         if (!cLock && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) cLock = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
-        if (cLock === "x") { car.dx = dx; cMoved = true; }
+        if (cLock === "x") { car.dx = dx; cMoved = true; car.drag = true; }
       }
       function slideTo(dir) {
         car.anim = true; car.dx = dir ? -dir * (car.w + GAP) : 0;
         setTimeout(() => { car.anim = false; if (dir) { s.cur = addD(s.cur, dir); car.dx = 0; } }, 300);
       }
       function cUp() {
-        if (!c0) return; c0 = null;
+        if (!c0) return; c0 = null; car.drag = false;
         if (cLock !== "x") return;
         slideTo(Math.abs(car.dx) > 60 ? (car.dx < 0 ? 1 : -1) : 0);
       }
@@ -803,6 +784,12 @@ export function mountGenbaCal(el) {
         const p = e.target.closest && e.target.closest(".pnl.side");
         if (p) { e.stopPropagation(); e.preventDefault(); slideTo(p.dataset.date < s.cur ? -1 : 1); }
       }
+      // 週の帯の選択中の丸: 日表示のカードと一緒に滑る (指で動かしている間は指に付いてくる)
+      const selSty = computed(() => {
+        if (!s.cur) return null;
+        const pos = selPos();
+        return { left: "calc(" + pos + " * 100% / 7)", transition: car.drag ? "none" : "left .3s cubic-bezier(0.22,1,0.36,1)" };
+      });
       let ro = null;
       watch(carRef, (el) => {
         if (ro) ro.disconnect();
@@ -822,7 +809,7 @@ export function mountGenbaCal(el) {
         return out;
       });
       const imgKinds = computed(() => [["all", "全部"], ["写真", "写真"], ["図面", "図面"], ["資料", "資料"]].map(([k, l]) => ({ key: k, label: l, on: s.imgKind === k })));
-      const imgChips = computed(() => Object.keys(SITES).filter((k) => s.files.some((f) => f.site === k)).map((k) => chip(s.imgSite === k, SITES[k].n, () => { s.imgSite = s.imgSite === k ? null : k; })));
+      const imgChips = computed(() => s.siteKeys.map((k) => chip(s.imgSite === k, SITES[k].n, () => { s.imgSite = s.imgSite === k ? null : k; })));
       function openViewer(list, i) { viewer.value = { list: list.slice(), i }; }
       const vCur = computed(() => {
         const v = viewer.value; if (!v) return {};
@@ -929,7 +916,7 @@ export function mountGenbaCal(el) {
       let t1 = null, t2 = null, t3 = null;
       onMounted(async () => {
         const d = await loadInitial();
-        Object.assign(s, { events: d.events, logs: d.logs, tasks: d.tasks, hidden: d.hidden, done: d.done, voices: d.voices, files: d.files || [], todayDone: d.todayDone, today: d.today, cur: d.today, since: new Date().toISOString(), loaded: true });
+        Object.assign(s, { events: d.events, logs: d.logs, tasks: d.tasks, hidden: d.hidden, done: d.done, voices: d.voices, files: d.files || [], siteKeys: SITE_ORDER.slice(), todayDone: d.todayDone, today: d.today, cur: d.today, since: new Date().toISOString(), loaded: true });
         t1 = setInterval(() => { s.now = new Date(); }, 1000);
         t3 = setTimeout(poll, 5000);
         t2 = setInterval(poll, 30000);
@@ -941,7 +928,7 @@ export function mountGenbaCal(el) {
         title, toggleRec, recTime, pending, checkN,
         pills, chg, chgN, week, days, hours, cells, setCur, car, carX, anim, cDown, cMove, cUp, cClick,
         wkDown: wk.down, wkUp: wk.up, wkCancel: wk.cancel, mDown: mo.down, mUp: mo.up, mCancel: mo.cancel,
-        lgDown: lg.down, lgUp: lg.up, lgCancel: lg.cancel, vDown: vw.down, vUp: vw.up, vCancel: vw.cancel,
+        lgDown: lg.down, lgUp: lg.up, lgCancel: lg.cancel, imDown: im.down, imUp: im.up, imCancel: im.cancel, selSty, vDown: vw.down, vUp: vw.up, vCancel: vw.cancel,
         gridH: 12 * HH + 10, showNow: computed(() => nowM.value >= ST && nowM.value <= 1200),
         nowTop: computed(() => (nowM.value - ST) / 60 * HH), clock: computed(() => fmt(s.now)),
         logTypes, logChips, logGroups,

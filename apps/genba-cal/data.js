@@ -166,11 +166,11 @@ function placeholder(kind, color, seed) {
   return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#fff"/><rect x="0" y="0" width="${w}" height="${h}" fill="${color}" opacity=".06"/>${grid}</svg>`);
 }
 const F = [
-  { id: "f1", site: "KD", kind: "写真", name: "トイレまわり 1", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
-  { id: "f2", site: "KD", kind: "写真", name: "トイレまわり 2", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
-  { id: "f3", site: "KD", kind: "写真", name: "トイレまわり 3", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
-  { id: "f4", site: "KD", kind: "写真", name: "トイレまわり 4", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
-  { id: "f5", site: "KD", kind: "写真", name: "トイレまわり 5", date: "2026-12-08", time: "15:30", by: "村井さん", log: "l6" },
+  { id: "f1", site: "KD", kind: "写真", name: "トイレまわり 1", date: "2026-12-08", time: "15:30", by: "村井さん", log: ["l6", "n1"] },
+  { id: "f2", site: "KD", kind: "写真", name: "トイレまわり 2", date: "2026-12-08", time: "15:30", by: "村井さん", log: ["l6", "n1"] },
+  { id: "f3", site: "KD", kind: "写真", name: "トイレまわり 3", date: "2026-12-08", time: "15:30", by: "村井さん", log: ["l6", "n1"] },
+  { id: "f4", site: "KD", kind: "写真", name: "トイレまわり 4", date: "2026-12-08", time: "15:30", by: "村井さん", log: ["l6", "n1"] },
+  { id: "f5", site: "KD", kind: "写真", name: "トイレまわり 5", date: "2026-12-08", time: "15:30", by: "村井さん", log: ["l6", "n1"] },
   { id: "f6", site: "GZ", kind: "資料", name: "14日 作業届.pdf", date: "2026-12-08", time: "15:45", by: "AI", log: "l5" },
   { id: "f7", site: "IC", kind: "写真", name: "解体前 全景", date: "2026-12-08", time: "11:20", by: "名取" },
   { id: "f8", site: "IC", kind: "写真", name: "解体前 天井", date: "2026-12-08", time: "11:21", by: "名取" },
@@ -183,7 +183,7 @@ const F = [
   { id: "f15", site: "MT", kind: "資料", name: "保健所 検査チェックリスト.pdf", date: "2026-12-05", time: "09:15", by: "小西" },
   { id: "f16", site: "SM", kind: "写真", name: "ディスプレイ 搬入", date: "2026-12-05", time: "08:50", by: "小西" },
 ].map((f, i) => ({ ...f, src: placeholder(f.kind, SITES[f.site].c, i + 1) }));
-F.forEach((f) => { if (f.log) { const l = L.find((x) => x.id === f.log); if (l) (l.photos = l.photos || []).push(f.id); } });
+F.forEach((f) => { [].concat(f.log || []).forEach((id) => { const l = L.find((x) => x.id === id); if (l) (l.photos = l.photos || []).push(f.id); }); });
 
 // 音声指示  st: 未処理 / 要確認 / 処理済み
 const V = [
@@ -224,11 +224,42 @@ async function fetchVoices() {
   return (r.voices || []).map(voiceOut);
 }
 
+// ---- 現場 (本物: 経費アプリの sites。GET /api/sites) ----
+// 本物の現場を SITES に入れ、ダミーの現場コード (IR / GZ …) は名前が合う本物の現場に寄せる。
+// 合わないダミーはそのまま残す (画面には出るが、現場のチップには出さない)
+export const SITE_ORDER = Object.keys(SITES);      // チップに出す順 (本物が読めたら本物の進行中の現場)
+const PALETTE = ["#2f6fd6", "#a0522d", "#2e9e5b", "#e0559a", "#b08a2e", "#8b5cf6", "#22a6c8", "#d9480f", "#5c7cfa", "#0ca678", "#c2255c", "#7048e8", "#e67700", "#1098ad"];
+const siteMap = {};                                 // ダミーのコード → 本物のキー
+const norm = (x) => String(x || "").normalize("NFKC").replace(/[\s　]/g, "").toLowerCase();
+async function loadSites() {
+  const rows = await api("GET", "/api/sites");
+  const live = (rows || []).filter((r) => !r.doneAt);
+  if (!live.length) return;
+  const dummy = Object.entries(SITES).map(([code, x]) => ({ code, ...x }));
+  const used = new Set();
+  live.forEach((r, i) => {
+    const key = "s" + r.id, n = norm(r.name);
+    const hit = dummy.find((d) => !used.has(d.code) && (n.includes(norm(d.n)) || norm(d.n).includes(n)));
+    if (hit) { used.add(hit.code); siteMap[hit.code] = key; }
+    SITES[key] = { n: r.name, c: hit ? hit.c : PALETTE[i % PALETTE.length], id: r.id };
+  });
+  SITE_ORDER.splice(0, SITE_ORDER.length, ...live.map((r) => "s" + r.id));
+}
+const mapSite = (c) => (c && siteMap[c]) || c;
+function remap(x) {
+  if (!x) return x;
+  if (x.site) x.site = mapSite(x.site);
+  if (Array.isArray(x.res)) x.res.forEach((r) => { if (r.site) r.site = mapSite(r.site); });
+  return x;
+}
+
 // 最初の読み込み
 export async function loadInitial() {
+  if (api) { try { await loadSites(); } catch (e) { console.warn("[genba-cal] sites", e); } }
   let voices = clone(V);
   if (api) { try { voices = await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); voices = []; } }
-  return { events: clone(E), logs: clone(L), tasks: clone(TL), hidden: clone(HIDDEN), done: clone(DONE), files: clone(F), voices, todayDone: TODAY_DONE, today: TODAY };
+  const done = clone(DONE); Object.values(done).forEach((gs) => gs.forEach((g) => g.items.forEach(remap)));
+  return { events: clone(E).map(remap), logs: clone(L).map(remap), tasks: clone(TL).map(remap), hidden: clone(HIDDEN), done, files: clone(F).map(remap), voices, todayDone: TODAY_DONE, today: TODAY };
 }
 
 // 差分取得 (本番: GET /genba/changes?since=)。返り値: { at, events[], logs[], tasks[], voices[] (部分更新), voicesAll? (全件), toast? }
@@ -239,7 +270,7 @@ export async function pollChanges(since) {
   const q = FEED[feedIdx];
   if (!q) return out;
   feedIdx++;
-  return { ...out, events: q.events || [], logs: q.logs || [], tasks: [], voices: api ? [] : (q.voices || []), toast: { kind: q.kind, lab: q.lab, icon: q.icon, c: q.c, site: q.site, text: q.text, sub: q.sub, go: q.go } };
+  return { ...out, events: clone(q.events || []).map(remap), logs: clone(q.logs || []).map(remap), tasks: [], voices: api ? [] : (q.voices || []), toast: { kind: q.kind, lab: q.lab, icon: q.icon, c: q.c, site: mapSite(q.site), text: q.text, sub: q.sub, go: q.go } };
 }
 
 const toB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.onerror = rej; r.readAsDataURL(blob); });
