@@ -33,11 +33,24 @@
 - `markSeen(tab)` → 「全部見た」で LastSeen を更新
 - データの形は `data.js` 冒頭のコメントとサンプルを参照。日付は `YYYY-MM-DD`
 
+## 設計メモ（本番データにつなぐとき）
+
+### 予定の追加・変更・削除は、必ずコードを通して全部ログに残す（小西の方針 2026-12-09）
+- 予定（genba_events）を書き換えるのは、サーバーの 1 か所の関数だけにする。MCP ツール（`genba_event_add` / `genba_event_fix` / `genba_event_void` など）も、Google カレンダーからの取り込みも、全部そこを通す。SQL を直接書いて予定を変えない
+- その関数は、書き換えと同じトランザクションで `genba_changes` に 1 行入れる：何を（entity / entity_id）・追加 / 変更 / 削除・どの項目が何から何へ（field / from_value / to_value）・なぜ（reason。例「12/8 15:20 決定（通話）」）・出どころ（source_ref。通話・LINE・音声指示の ID）・誰が・いつ
+- 削除は物理削除しない（voided_at で隠す）。履歴から前の状態に戻せるようにする
+- 画面の「前回から変わったこと」・「新」「変更」の印・差分取得（30 秒ごと）は、この `genba_changes` を読む
+- ログとタスク（genba_log）も同じ考え方（今も edits / voided_at / supersedes で履歴が残る）。`genba_changes` にも入れるかは実装時に決める
+
+### テーブルの案
+- そのまま使う: `sites`（+ color）、`genba_log`（現場ログ・タスク。+ conversation_id / category / important）、`genba_files`（画像）、`genba_voice`（音声指示）
+- 新しく作る: `genba_events`（予定。複数日は start_date〜end_date の 1 行）、`genba_conversations`（通話・LINE のまとめ）、`genba_changes`（上の変更ログ）、`genba_cal_last_seen` / `genba_cal_ack`（既読。`genba_seen` は LINE の目録で使用済みなので別名）
+- 未決: 予定の正本を DB（genba_events → Google カレンダーへ書き出し）にするか、Google カレンダーのままにするか。案は DB
+
 ## ローカル確認
 `apps/` で静的サーバーを立てて `http://localhost:<port>/genba-cal/?dev`（localhost の `?dev` だけログインを飛ばす）。`&theme=dark` でダーク固定。
 
 ## 残課題
 - [ ] 実データにつなぐ（genba_log / Google カレンダー / 新テーブルのどれを正にするか決める）
 - [ ] 「前回見た」を人 × タブで保存（今は端末のメモリだけ。再読み込みで戻る）
-- [ ] 節目のピル（オープンまで n日）をデータから出す（今は固定）
 - [ ] 「全部見た」ボタンの色は design system の primary が手元に無いので仮（ライト #0284c7 / ダーク #0a84ff）
