@@ -39,6 +39,7 @@ import { splitGridImage as dramaSplitGridImage } from "./drama-lib/gridsplit.js"
 import { createMcpHandler as dramaCreateMcpHandler, recentMcpCalls } from "./drama-lib/mcp.js";
 import { createGenba, normName as genbaNormName, normCompany as genbaNormCompany } from "./genba-lib/index.js";
 import { createVoice as createGenbaVoice } from "./genba-lib/voice.js";
+import { createGenbaCal } from "./genba-lib/cal.js";
 import { createExpense, EXPENSE_INSTRUCTIONS } from "./expense-lib/index.js";
 import { createRecordSheets } from "./expense-lib/sheets.js";
 import { createPrivate } from "./private-lib/index.js";
@@ -12172,6 +12173,8 @@ app.get("/api/mcp-connector", (req, res) => {
 
 // 現場カレンダーの音声指示 (保存・一覧)。中身は genba-lib/voice.js
 genbaVoice.registerRoutes(app);
+// 現場カレンダーの画像タブ (genba_files の一覧と、画像を出す署名付きの短い URL)。中身は genba-lib/cal.js
+createGenbaCal({ getPool, getStorage: () => storage, secret: (process.env.INTERNAL_TICK_SECRET || "").trim() }).registerRoutes(app);
 
 // ─────────────────────────────
 // 録音メモ (rec): 音声を Gemini で文字起こし+要約。全員共有。

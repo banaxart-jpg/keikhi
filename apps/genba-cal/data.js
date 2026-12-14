@@ -253,13 +253,36 @@ function remap(x) {
   return x;
 }
 
+// ---- 画像 (本物: genba_files。GET /api/genba-cal/files) ----
+// 画像の URL は API (Cloud Run) の短い署名付き URL。<img> がそのまま読む
+const jst = (iso) => { const d = new Date(new Date(iso).getTime() + 9 * 3600e3); return { date: d.toISOString().slice(0, 10), time: d.getUTCHours() + ":" + pad2(d.getUTCMinutes()) }; };
+function siteKeyOf(site) {
+  if (!site) return null;
+  const key = "s" + site.id;
+  if (!SITES[key]) SITES[key] = { n: site.name, c: PALETTE[Number(site.id) % PALETTE.length], id: site.id, done: site.done };
+  return key;
+}
+async function fetchFiles() {
+  const base = String(window.API_BASE || "").replace(/\/$/, "");
+  const r = await api("GET", "/api/genba-cal/files");
+  return (r.files || []).map((x) => {
+    const c = jst(x.created_at); const ct = x.content_type || "";
+    return { id: "g" + x.id, site: siteKeyOf(x.site), kind: x.kind, name: x.name, date: x.sent_on || c.date, time: x.sent_on ? "" : c.time,
+      by: [x.by, x.room].filter(Boolean).join("・"), src: base + x.url, contentType: ct,
+      isImage: ct.startsWith("image/"), isVideo: ct.startsWith("video/") };
+  });
+}
+
 // 最初の読み込み
 export async function loadInitial() {
   if (api) { try { await loadSites(); } catch (e) { console.warn("[genba-cal] sites", e); } }
+  // 画像タブは本物 (読めなければ空)。現場ログのサムネイルはまだダミー (ログがダミーのため)
+  let files = clone(F).map(remap).map((f) => ({ ...f, isImage: true }));   // ダミーはどれも画像 (SVG)
+  if (api) { try { files = await fetchFiles(); } catch (e) { console.warn("[genba-cal] files", e); files = []; } }
   let voices = clone(V);
   if (api) { try { voices = await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); voices = []; } }
   const done = clone(DONE); Object.values(done).forEach((gs) => gs.forEach((g) => g.items.forEach(remap)));
-  return { events: clone(E).map(remap), logs: clone(L).map(remap), tasks: clone(TL).map(remap), hidden: clone(HIDDEN), done, files: clone(F).map(remap), voices, todayDone: TODAY_DONE, today: TODAY };
+  return { events: clone(E).map(remap), logs: clone(L).map(remap), tasks: clone(TL).map(remap), hidden: clone(HIDDEN), done, files, logFiles: clone(F).map(remap), voices, todayDone: TODAY_DONE, today: TODAY };
 }
 
 // 差分取得 (本番: GET /genba/changes?since=)。返り値: { at, events[], logs[], tasks[], voices[] (部分更新), voicesAll? (全件), toast? }
@@ -267,6 +290,7 @@ let feedIdx = 0;
 export async function pollChanges(since) {
   const out = { at: new Date().toISOString() };
   if (api) { try { out.voicesAll = await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); } }
+  if (api) { try { out.filesAll = await fetchFiles(); } catch (e) { console.warn("[genba-cal] files", e); } }
   const q = FEED[feedIdx];
   if (!q) return out;
   feedIdx++;

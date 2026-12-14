@@ -216,8 +216,9 @@ const TEMPLATE = /* html */ `
         <div class="log-date">{{ g.label }}</div>
         <div class="igrid">
           <div v-for="f in g.items" :key="f.id" class="icell press" @click="openViewer(imgFlat, f.idx)">
-            <img :src="f.src" draggable="false" :class="{doc: f.kind!=='写真'}">
-            <span v-if="f.kind!=='写真'" class="iname">{{ f.name }}</span>
+            <img v-if="f.isImage" :src="f.src" loading="lazy" draggable="false" :class="{doc: f.kind!=='写真'}">
+            <span v-else class="idoc"><span class="icon" style="font-size:30px">{{ f.isVideo ? 'movie' : 'description' }}</span></span>
+            <span v-if="f.kind!=='写真' || !f.isImage" class="iname">{{ f.name }}</span>
           </div>
         </div>
       </div>
@@ -244,7 +245,9 @@ const TEMPLATE = /* html */ `
       </div>
       <span style="font-size:12px;opacity:.7">{{ viewer.i + 1 }} / {{ viewer.list.length }}</span>
     </div>
-    <img :key="vCur.id" :src="vCur.src" draggable="false" class="v-img" :class="{doc: vCur.kind!=='写真'}">
+    <img v-if="vCur.isImage" :key="vCur.id" :src="vCur.src" draggable="false" class="v-img" :class="{doc: vCur.kind!=='写真'}">
+    <video v-else-if="vCur.isVideo" :key="vCur.id" :src="vCur.src" class="v-img" controls playsinline></video>
+    <div v-else :key="vCur.id" class="v-doc"><span class="icon" style="font-size:56px">description</span><span>{{ vCur.name }}</span><a class="v-open" :href="vCur.src" target="_blank" rel="noopener">開く</a></div>
   </div>
 
   <!-- ===== 通知 ===== -->
@@ -387,7 +390,7 @@ export function mountGenbaCal(el) {
         rec: false, recSec: 0, recCtx: [], sheet: null, seen: {}, logType: "all", logSite: null, logWho: null, taskWho: "k",
         exp: {}, grpExp: {}, vf: "all", hl: null, now: new Date(), toast: null, toastIn: false, dragY: 0, dragging: false,
         events: [], logs: [], tasks: [], hidden: {}, done: {}, voices: [], todayDone: 0,
-        logSeenIds: {}, taskSeenIds: {}, since: null, files: [], imgKind: "all", imgSite: null, siteKeys: [],
+        logSeenIds: {}, taskSeenIds: {}, since: null, files: [], logFiles: [], imgKind: "all", imgSite: null, siteKeys: [],
       });
       const bodyRef = ref(null), carRef = ref(null);
       const viewer = ref(null);   // { list: [file], i }
@@ -799,7 +802,7 @@ export function mountGenbaCal(el) {
       });
 
       // ---------- 画像 ----------
-      const fileById = (id) => s.files.find((f) => f.id === id);
+      const fileById = (id) => s.logFiles.find((f) => f.id === id);
       const imgFlat = computed(() => s.files
         .filter((f) => (s.imgKind === "all" || f.kind === s.imgKind) && (!s.imgSite || f.site === s.imgSite))
         .sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time)));
@@ -809,11 +812,12 @@ export function mountGenbaCal(el) {
         return out;
       });
       const imgKinds = computed(() => [["all", "全部"], ["写真", "写真"], ["図面", "図面"], ["資料", "資料"]].map(([k, l]) => ({ key: k, label: l, on: s.imgKind === k })));
-      const imgChips = computed(() => s.siteKeys.map((k) => chip(s.imgSite === k, SITES[k].n, () => { s.imgSite = s.imgSite === k ? null : k; })));
+      const imgSites = computed(() => { const seen = []; s.files.forEach((f) => { if (f.site && SITES[f.site] && !seen.includes(f.site)) seen.push(f.site); }); return seen; });
+      const imgChips = computed(() => imgSites.value.map((k) => chip(s.imgSite === k, SITES[k].n, () => { s.imgSite = s.imgSite === k ? null : k; })));
       function openViewer(list, i) { viewer.value = { list: list.slice(), i }; }
       const vCur = computed(() => {
         const v = viewer.value; if (!v) return {};
-        const f = v.list[v.i]; return { ...f, siteN: SITES[f.site] ? SITES[f.site].n : "", when: md(f.date) + " " + f.time };
+        const f = v.list[v.i]; return { ...f, siteN: SITES[f.site] ? SITES[f.site].n : "", when: md(f.date) + (f.time ? " " + f.time : "") };
       });
       const vw = swipe((dir) => { const v = viewer.value; if (!v) return; const i = v.i + dir; if (i >= 0 && i < v.list.length) v.i = i; });
 
@@ -908,6 +912,7 @@ export function mountGenbaCal(el) {
           if (r.tasks) upsert(s.tasks, r.tasks);
           if (r.voices) upsert(s.voices, r.voices);
           // サーバーの一覧で置き換える (まだ送り中の仮の行は残す)
+          if (r.filesAll) s.files = r.filesAll;
           if (r.voicesAll) s.voices = [...s.voices.filter((v) => v.local), ...r.voicesAll];
           if (r.toast) showToast(r.toast);
         } catch (e) { console.warn("[genba-cal] poll", e); }
@@ -916,7 +921,7 @@ export function mountGenbaCal(el) {
       let t1 = null, t2 = null, t3 = null;
       onMounted(async () => {
         const d = await loadInitial();
-        Object.assign(s, { events: d.events, logs: d.logs, tasks: d.tasks, hidden: d.hidden, done: d.done, voices: d.voices, files: d.files || [], siteKeys: SITE_ORDER.slice(), todayDone: d.todayDone, today: d.today, cur: d.today, since: new Date().toISOString(), loaded: true });
+        Object.assign(s, { events: d.events, logs: d.logs, tasks: d.tasks, hidden: d.hidden, done: d.done, voices: d.voices, files: d.files || [], logFiles: d.logFiles || [], siteKeys: SITE_ORDER.slice(), todayDone: d.todayDone, today: d.today, cur: d.today, since: new Date().toISOString(), loaded: true });
         t1 = setInterval(() => { s.now = new Date(); }, 1000);
         t3 = setTimeout(poll, 5000);
         t2 = setInterval(poll, 30000);
