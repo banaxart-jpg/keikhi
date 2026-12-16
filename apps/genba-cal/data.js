@@ -276,21 +276,33 @@ async function fetchFiles() {
 // 最初の読み込み
 export async function loadInitial() {
   if (api) { try { await loadSites(); } catch (e) { console.warn("[genba-cal] sites", e); } }
+  // 画像と音声指示は待たない (画面を先に出し、loadFiles / loadVoices で裏で読む)。本物のときは null = 読み込み中
   // 画像タブは本物 (読めなければ空)。現場ログのサムネイルはまだダミー (ログがダミーのため)
-  let files = clone(F).map(remap).map((f) => ({ ...f, isImage: true }));   // ダミーはどれも画像 (SVG)
-  if (api) { try { files = await fetchFiles(); } catch (e) { console.warn("[genba-cal] files", e); files = []; } }
-  let voices = clone(V);
-  if (api) { try { voices = await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); voices = []; } }
+  const files = api ? null : clone(F).map(remap).map((f) => ({ ...f, isImage: true }));   // ダミーはどれも画像 (SVG)
+  const voices = api ? null : clone(V);
   const done = clone(DONE); Object.values(done).forEach((gs) => gs.forEach((g) => g.items.forEach(remap)));
   return { events: clone(E).map(remap), logs: clone(L).map(remap), tasks: clone(TL).map(remap), hidden: clone(HIDDEN), done, files, logFiles: clone(F).map(remap), voices, todayDone: TODAY_DONE, today: TODAY };
+}
+
+// 画像・音声指示を裏で読む (失敗したら空)
+export async function loadFiles() {
+  if (!api) return null;
+  try { return await fetchFiles(); } catch (e) { console.warn("[genba-cal] files", e); return []; }
+}
+export async function loadVoices() {
+  if (!api) return null;
+  try { return await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); return []; }
 }
 
 // 差分取得 (本番: GET /genba/changes?since=)。返り値: { at, events[], logs[], tasks[], voices[] (部分更新), voicesAll? (全件), toast? }
 let feedIdx = 0;
 export async function pollChanges(since) {
   const out = { at: new Date().toISOString() };
-  if (api) { try { out.voicesAll = await fetchVoices(); } catch (e) { console.warn("[genba-cal] voices", e); } }
-  if (api) { try { out.filesAll = await fetchFiles(); } catch (e) { console.warn("[genba-cal] files", e); } }
+  if (api) {
+    const [v, f] = await Promise.allSettled([fetchVoices(), fetchFiles()]);
+    if (v.status === "fulfilled") out.voicesAll = v.value; else console.warn("[genba-cal] voices", v.reason);
+    if (f.status === "fulfilled") out.filesAll = f.value; else console.warn("[genba-cal] files", f.reason);
+  }
   const q = FEED[feedIdx];
   if (!q) return out;
   feedIdx++;

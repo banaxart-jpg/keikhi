@@ -2,7 +2,7 @@
 // 見た目と動きは design_handoff_genba_calendar のプロトタイプ (現場カレンダー.dc.html) を Vue 3 で作り直したもの。
 // データは data.js (今はダミー)。書き換えは AI 側だけなので、ここには編集 UI を置かない。
 import { createApp, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount, ref } from "https://unpkg.com/vue@3.4.27/dist/vue.esm-browser.prod.js";
-import { SITES, SITE_ORDER, WHO, TYPES, CRAFTS, LAST_SEEN_LABEL, loadInitial, pollChanges, uploadVoice, markSeen } from "./data.js";
+import { SITES, SITE_ORDER, WHO, TYPES, CRAFTS, LAST_SEEN_LABEL, loadInitial, loadFiles, loadVoices, pollChanges, uploadVoice, markSeen } from "./data.js";
 
 const DOW = ["日", "月", "火", "水", "木", "金", "土"];
 const pad = (n) => String(n).padStart(2, "0");
@@ -216,13 +216,14 @@ const TEMPLATE = /* html */ `
         <div class="log-date">{{ g.label }}</div>
         <div class="igrid">
           <div v-for="f in g.items" :key="f.id" class="icell press" @click="openViewer(imgFlat, f.idx)">
-            <img v-if="f.isImage" :src="f.src" loading="lazy" draggable="false" :class="{doc: f.kind!=='写真'}">
+            <img v-if="f.isImage" :src="f.src" loading="lazy" decoding="async" draggable="false" :class="{doc: f.kind!=='写真'}" @load="$event.target.classList.add('ld')">
             <span v-else class="idoc"><span class="icon" style="font-size:30px">{{ f.isVideo ? 'movie' : 'description' }}</span></span>
             <span v-if="f.kind!=='写真' || !f.isImage" class="iname">{{ f.name }}</span>
           </div>
         </div>
       </div>
-      <div v-if="!imgGroups.length" class="empty">該当するものはありません</div>
+      <div v-if="s.filesLoading" class="igrid" style="padding-top:8px"><span v-for="i in 12" :key="i" class="icell sk"></span></div>
+      <div v-else-if="!imgGroups.length" class="empty">該当するものはありません</div>
       </div></div>
     </template>
   </div>
@@ -390,7 +391,7 @@ export function mountGenbaCal(el) {
         rec: false, recSec: 0, recCtx: [], sheet: null, seen: {}, logType: "all", logSite: null, logWho: null, taskWho: "k",
         exp: {}, grpExp: {}, vf: "all", hl: null, now: new Date(), toast: null, toastIn: false, dragY: 0, dragging: false,
         events: [], logs: [], tasks: [], hidden: {}, done: {}, voices: [], todayDone: 0,
-        logSeenIds: {}, taskSeenIds: {}, since: null, files: [], logFiles: [], imgKind: "all", imgSite: null, siteKeys: [],
+        logSeenIds: {}, taskSeenIds: {}, since: null, files: [], filesLoading: false, logFiles: [], imgKind: "all", imgSite: null, siteKeys: [],
       });
       const bodyRef = ref(null), carRef = ref(null);
       const viewer = ref(null);   // { list: [file], i }
@@ -912,7 +913,7 @@ export function mountGenbaCal(el) {
           if (r.tasks) upsert(s.tasks, r.tasks);
           if (r.voices) upsert(s.voices, r.voices);
           // サーバーの一覧で置き換える (まだ送り中の仮の行は残す)
-          if (r.filesAll) s.files = r.filesAll;
+          if (r.filesAll) { s.files = r.filesAll; s.filesLoading = false; }
           if (r.voicesAll) s.voices = [...s.voices.filter((v) => v.local), ...r.voicesAll];
           if (r.toast) showToast(r.toast);
         } catch (e) { console.warn("[genba-cal] poll", e); }
@@ -921,7 +922,10 @@ export function mountGenbaCal(el) {
       let t1 = null, t2 = null, t3 = null;
       onMounted(async () => {
         const d = await loadInitial();
-        Object.assign(s, { events: d.events, logs: d.logs, tasks: d.tasks, hidden: d.hidden, done: d.done, voices: d.voices, files: d.files || [], logFiles: d.logFiles || [], siteKeys: SITE_ORDER.slice(), todayDone: d.todayDone, today: d.today, cur: d.today, since: new Date().toISOString(), loaded: true });
+        Object.assign(s, { events: d.events, logs: d.logs, tasks: d.tasks, hidden: d.hidden, done: d.done, voices: d.voices || [], files: d.files || [], filesLoading: d.files == null, logFiles: d.logFiles || [], siteKeys: SITE_ORDER.slice(), todayDone: d.todayDone, today: d.today, cur: d.today, since: new Date().toISOString(), loaded: true });
+        // 画像と音声指示は画面を出してから裏で読む (届いたら差し替える)
+        if (d.files == null) loadFiles().then((f) => { if (f) s.files = f; }).finally(() => { s.filesLoading = false; });
+        if (d.voices == null) loadVoices().then((v) => { if (v) s.voices = [...s.voices.filter((x) => x.local), ...v]; });
         t1 = setInterval(() => { s.now = new Date(); }, 1000);
         t3 = setTimeout(poll, 5000);
         t2 = setInterval(poll, 30000);
