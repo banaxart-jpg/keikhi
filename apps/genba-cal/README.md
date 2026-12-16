@@ -20,8 +20,12 @@
 
 ## ファイル構成
 - `index.html` — CSS（色はライト / ダーク両対応）とログイン（社内メールのみ）
-- `app.js` — 画面とロジック（Vue 3、CDN・ビルドなし）
-- `data.js` — データ層。今はダミー
+- `app.js` — 入口。部品を並べて起動するだけ（Vue 3、CDN・ビルドなし）
+- `store.js` — 状態とロジック（アプリ全体で 1 つ。録音もここ）。部品はどれも `useStore()` で同じものを使う
+- `components/` — 画面の部品（1 ファイル 1 部品、テンプレートは文字列）
+  - `AppHeader.js` 見出し・マイク / `CalendarTab.js` カレンダー（日・月）/ `LogTab.js` 現場ログ / `TaskTab.js` タスク / `ImageTab.js` 画像
+  - `TabBar.js` 下タブ / `PhotoViewer.js` 画像を大きく / `ToastCard.js` 通知 / `SheetPanel.js` 下から出るシート
+- `data.js` — データの出入り（予定・ログ・タスクはまだダミー、画像・音声指示・現場は本物）
 - `manifest.webmanifest` / `icon.svg` — PWA 用
 
 ## 差し替え（バックエンドを作るとき）
